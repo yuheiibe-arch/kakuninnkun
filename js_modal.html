@@ -1,0 +1,304 @@
+<script>
+  function openTimeModal(baseName, day) {
+    currentTargetBase = { base: baseName, day: day };
+    document.getElementById('modal-unlock-overlap').checked = false;
+    
+    const isCustom = (baseName === 'カスタム');
+    const targetYear = document.getElementById('target-year').value;
+    const joinDateStr = document.getElementById('join-date').value;
+    const joinDateObj = joinDateStr ? new Date(joinDateStr) : new Date();
+
+    if (isCustom) {
+      const areaRadio = document.querySelector('input[name="area"]:checked').value;
+      let customBases = baseClinicsMaster.filter(c => {
+        if (c.isHidden) return false; 
+        if (c.area !== areaRadio) return false;
+        if (!c.openDate) return false; 
+        if (new Date(c.openDate) > joinDateObj) return false; 
+        return true;
+      });
+      
+      customBases.sort((a, b) => a.group.localeCompare(b.group) || a.base.localeCompare(b.base));
+      
+      let optionsHtml = '<option value="">拠点を選択してください</option>';
+      customBases.forEach(c => {
+        optionsHtml += `<option value="${c.base}">[${c.group}] ${c.base}</option>`;
+      });
+      
+      document.getElementById('modal-base-title').innerHTML = `【自由設定】${day}曜日 <br><select id="custom-base-name" onchange="onCustomBaseChange()" style="font-size:1rem; padding:6px; margin-top:8px; width:95%; border:1px solid #ccc; border-radius:4px; font-weight:normal;">${optionsHtml}</select>`;
+      currentTargetBase.base = ""; 
+    } else {
+      document.getElementById('modal-base-title').innerText = `【${baseName}】${day}曜日の時間帯を調整`;
+    }
+    
+    refreshModalUI();
+    document.getElementById('time-modal').style.display = "flex";
+  }
+
+  function onCustomBaseChange() {
+    const sel = document.getElementById('custom-base-name');
+    currentTargetBase.base = sel ? sel.value : "";
+    refreshModalUI();
+  }
+
+  function refreshModalUI() {
+    const baseName = currentTargetBase.base;
+    const day = currentTargetBase.day;
+    
+    let closeTime = (baseName && baseName.includes("北葛西")) ? 20 : 21;
+    initTimeDropdowns(closeTime);
+
+    const fullBtn = document.querySelector('.pkg-btn[data-pkg="フルタイム"]');
+    if (fullBtn) fullBtn.innerText = `終日 (${closeTime - 9 - 2}h)`;
+    const ntBtn = document.querySelector('.pkg-btn[data-pkg="夜間"]');
+    if (ntBtn) ntBtn.innerText = `夜間 (${closeTime - 18}h)`;
+    const pmNtBtn = document.querySelector('.pkg-btn[data-pkg="午後夜間"]');
+    if (pmNtBtn) pmNtBtn.innerText = `午後+夜間 (${closeTime - 15}h)`;
+
+    const ignoreParttime = document.getElementById('ignore-parttime').checked;
+    const isUnlock = document.getElementById('modal-unlock-overlap').checked; 
+    const targetYear = document.getElementById('target-year').value;
+    const joinDateStr = document.getElementById('join-date').value;
+    const joinDateObj = joinDateStr ? new Date(joinDateStr) : null;
+
+    currentBusyBlocks = [];
+    let msg = "";
+    const alertBox = document.getElementById('parttime-alert');
+    alertBox.style.display = "none";
+    
+    if (baseName) {
+      currentBusyBlocks = busyShiftsData.filter(s => {
+        if (String(s.year) !== String(targetYear)) return false;
+        if (s.base !== baseName || s.day !== day) return false;
+        if (ignoreParttime && s.note.includes("定期非常勤")) return false;
+        if (joinDateObj) {
+          if (s.retireDate && new Date(s.retireDate) < joinDateObj) return false; 
+          if (s.shiftEnd && new Date(s.shiftEnd) < joinDateObj) return false;
+        }
+        return true;
+      });
+
+      if (ignoreParttime) {
+        const ignoredDocs = busyShiftsData.filter(s => String(s.year) === String(targetYear) && s.base === baseName && s.day === day && s.note.includes("定期非常勤"));
+        if (ignoredDocs.length > 0) {
+          alertBox.style.display = "block";
+          alertBox.innerText = "※以下の定期非常勤の枠を無視して表示中: " + ignoredDocs.map(d => d.note).join(" / ");
+        }
+      }
+
+      if(currentBusyBlocks.length > 0) {
+        msg += "※以下の時間は既に他の医師が入っています:\n";
+        currentBusyBlocks.forEach(b => {
+          let extraStr = "";
+          if (b.retireDate) extraStr += `(退職:${b.retireDate}) `;
+          if (b.shiftEnd) extraStr += `(終了:${b.shiftEnd})`;
+          msg += `${b.startH}:00〜${b.endH}:00 ${b.note} ${extraStr}\n`;
+        });
+      }
+    }
+
+    const mySelfShifts = selectedShifts.filter(s => s.day === day);
+    currentTargetBase.blockedTimes = currentBusyBlocks.concat(mySelfShifts);
+
+    if(mySelfShifts.length > 0) {
+      msg += "※自分が選択済みのシフト（同日）:\n";
+      mySelfShifts.forEach(s => {
+        msg += `${s.startH}:00〜${s.endH}:00 【${s.base}】\n`;
+      });
+    }
+    document.getElementById('modal-busy-info').innerText = msg;
+
+    document.querySelectorAll('.pkg-btn').forEach(btn => {
+      let btnStart, btnEnd;
+      const pkg = btn.dataset.pkg;
+      if(pkg === '午前') { btnStart=9; btnEnd=13; }
+      else if(pkg === '午後') { btnStart=15; btnEnd=18; }
+      else if(pkg === '夜間') { btnStart=18; btnEnd=closeTime; }
+      else if(pkg === '午前午後') { btnStart=9; btnEnd=18; }
+      else if(pkg === '午後夜間') { btnStart=15; btnEnd=closeTime; }
+      else if(pkg === 'フルタイム') { btnStart=9; btnEnd=closeTime; }
+
+      let isOverlap = currentTargetBase.blockedTimes.some(b => Math.max(btnStart, b.startH) < Math.min(btnEnd, b.endH));
+      
+      if (window.allowMultipleBasesChecked && (pkg === '午後' || pkg === '午前午後')) {
+         btn.disabled = true;
+         return;
+      }
+      
+      btn.disabled = (!baseName) || (isOverlap && !isUnlock); 
+    });
+
+    const startOpts = document.getElementById('start-time').options;
+    const endOpts = document.getElementById('end-time').options;
+    for(let i=0; i<startOpts.length; i++) {
+      let val = parseInt(startOpts[i].value);
+      if (val > closeTime || val === 13 || val === 14) {
+        startOpts[i].disabled = true;
+        endOpts[i].disabled = true;
+        continue;
+      }
+
+      let isStartDisabled = currentTargetBase.blockedTimes.some(b => val >= b.startH && val < b.endH);
+      let isEndDisabled = currentTargetBase.blockedTimes.some(b => val > b.startH && val <= b.endH);
+      startOpts[i].disabled = (!baseName) || (isStartDisabled && !isUnlock);
+      endOpts[i].disabled = (!baseName) || (isEndDisabled && !isUnlock);
+    }
+
+    document.getElementById('modal-error-msg').innerText = "";
+    document.getElementById('modal-commit-btn').disabled = !baseName;
+
+    if (!baseName) return;
+
+    let bestPkg = null;
+    let maxPkgHours = 0;
+    
+    document.querySelectorAll('.pkg-btn').forEach(btn => {
+      if (!btn.disabled) {
+        let match = btn.innerText.match(/\((\d+)h\)/);
+        let h = match ? parseInt(match[1]) : 0;
+        if (h > maxPkgHours) { maxPkgHours = h; bestPkg = btn.dataset.pkg; }
+      }
+    });
+
+    if (bestPkg) {
+      let sStr, eStr;
+      if (bestPkg === '午前') { sStr='9:00'; eStr='13:00'; }
+      else if (bestPkg === '午後') { sStr='15:00'; eStr='18:00'; }
+      else if (bestPkg === '夜間') { sStr='18:00'; eStr=`${closeTime}:00`; }
+      else if (bestPkg === '午前午後') { sStr='9:00'; eStr='18:00'; }
+      else if (bestPkg === '午後夜間') { sStr='15:00'; eStr=`${closeTime}:00`; }
+      else if (bestPkg === 'フルタイム') { sStr='9:00'; eStr=`${closeTime}:00`; }
+      selectPkg(bestPkg, sStr, eStr); 
+    } else {
+      document.querySelectorAll('.pkg-btn').forEach(b => b.classList.remove('active'));
+      let bestStart = 9, bestEnd = 9, maxCustomHours = 0;
+      
+      for (let s = 9; s < closeTime; s++) {
+        if (s === 13 || s === 14) continue;
+        for (let e = s + 1; e <= closeTime; e++) {
+          if (e === 13 || e === 14) continue;
+          
+          if (window.allowMultipleBasesChecked && e === 18) continue;
+
+          let isOverlap = currentTargetBase.blockedTimes.some(b => Math.max(s, b.startH) < Math.min(e, b.endH));
+          if (!isOverlap || isUnlock) {
+            let realH = 0;
+            for (let h = s; h < e; h++) { if (h !== 13 && h !== 14) realH++; }
+            if (realH > maxCustomHours) {
+              maxCustomHours = realH;
+              bestStart = s;
+              bestEnd = e;
+            }
+          }
+        }
+      }
+      document.getElementById('start-time').value = bestStart;
+      document.getElementById('end-time').value = bestEnd;
+      onCustomTimeChange();
+    }
+  }
+
+  function closeModal() { document.getElementById('time-modal').style.display = "none"; }
+
+  function selectPkg(pkgName, startStr, endStr) {
+    document.querySelectorAll('.pkg-btn').forEach(b => {
+      if(b.dataset.pkg === pkgName) b.classList.add('active');
+      else b.classList.remove('active');
+    });
+    document.getElementById('start-time').value = startStr.split(':')[0];
+    document.getElementById('end-time').value = endStr.split(':')[0];
+    onCustomTimeChange(true); 
+  }
+
+  function onCustomTimeChange(fromQuickBtn = false) {
+    if(!fromQuickBtn) { document.querySelectorAll('.pkg-btn').forEach(b => b.classList.remove('active')); }
+    const startH = parseInt(document.getElementById('start-time').value);
+    const endH = parseInt(document.getElementById('end-time').value);
+    const errorMsg = document.getElementById('modal-error-msg');
+    const commitBtn = document.getElementById('modal-commit-btn');
+
+    if (startH >= endH) {
+      document.getElementById('custom-hours-text').innerText = "(時間不正)";
+      errorMsg.innerText = "終了時間は開始時間より後にしてください。";
+      commitBtn.disabled = true; currentTargetBase.hours = 0; return;
+    }
+
+    if (window.allowMultipleBasesChecked && endH === 18) {
+      document.getElementById('custom-hours-text').innerText = "(時間不正)";
+      errorMsg.innerText = "同日複数拠点モードでは、18:00終了の勤務は選択できません。";
+      commitBtn.disabled = true; currentTargetBase.hours = 0; return;
+    }
+
+    const isUnlock = document.getElementById('modal-unlock-overlap').checked;
+    let isOverlap = currentTargetBase.blockedTimes.some(b => Math.max(startH, b.startH) < Math.min(endH, b.endH));
+    
+    if (isOverlap) {
+      if (!isUnlock) {
+        document.getElementById('custom-hours-text').innerText = "(重複エラー)";
+        errorMsg.innerText = "選択範囲内に既に予約が含まれています。";
+        errorMsg.style.color = "#dc2626";
+        commitBtn.disabled = true; currentTargetBase.hours = 0; return;
+      } else {
+        document.getElementById('custom-hours-text').innerText = "(被り許可)";
+        errorMsg.innerText = "※被りがあるため余剰コストとして計上されます。";
+        errorMsg.style.color = "#ea580c";
+        commitBtn.disabled = false;
+      }
+    } else {
+      errorMsg.innerText = "";
+      errorMsg.style.color = "#dc2626";
+      commitBtn.disabled = false;
+    }
+
+    let realHours = 0;
+    for (let h = startH; h < endH; h++) {
+      if (h >= 13 && h < 15) continue; 
+      realHours++;
+    }
+
+    document.getElementById('custom-hours-text').innerText = `(${realHours}時間)`;
+    currentTargetBase.time = `${startH}:00〜${endH}:00`;
+    currentTargetBase.startH = startH; 
+    currentTargetBase.endH = endH;
+    currentTargetBase.hours = realHours;
+  }
+
+  function commitSelectedShift() {
+    let finalBase = currentTargetBase.base;
+    if (document.getElementById('custom-base-name')) {
+      const inputEl = document.getElementById('custom-base-name');
+      if (!inputEl.value) {
+        alert("拠点を選択してください。"); return;
+      }
+      finalBase = inputEl.value;
+    }
+
+    const allowMultiple = window.allowMultipleBasesChecked;
+    if (!allowMultiple) {
+       const sameDayShift = selectedShifts.find(s => s.day === currentTargetBase.day);
+       if (sameDayShift) {
+          alert(`同日複数拠点の許可がOFFになっています。\n${currentTargetBase.day}曜日は既に【${sameDayShift.base}】が選択されています。`);
+          return;
+       }
+    } else {
+       const selfOverlap = selectedShifts.some(s => s.day === currentTargetBase.day && Math.max(s.startH, currentTargetBase.startH) < Math.min(s.endH, currentTargetBase.endH));
+       if (selfOverlap) {
+          alert("選択した時間帯は、自分が設定した別のシフトと重複しています。"); return;
+       }
+    }
+
+    selectedShifts.push({ 
+      base: finalBase, 
+      day: currentTargetBase.day, 
+      time: currentTargetBase.time, 
+      startH: currentTargetBase.startH,
+      endH: currentTargetBase.endH,
+      hours: currentTargetBase.hours 
+    });
+    
+    const dayMap = { "月": 1, "火": 2, "水": 3, "木": 4, "金": 5, "土": 6, "日": 7 };
+    selectedShifts.sort((a, b) => dayMap[a.day] - dayMap[b.day]);
+    closeModal(); updateHoursAndGauge(); updateFormattedText();
+    searchAvailableShifts(); 
+  }
+</script>

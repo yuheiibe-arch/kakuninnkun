@@ -1,0 +1,341 @@
+<script>
+  let selectedShifts = [];
+  let currentDayTab = "全曜日";
+  let currentTargetBase = null; 
+  let currentBusyBlocks = []; 
+  let baseClinicsMaster = [];
+  let busyShiftsData = [];
+  let wagesMaster = {}; 
+
+  window.onload = function() {
+    const today = new Date();
+    today.setMonth(today.getMonth() + 3);
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    document.getElementById('join-date').value = `${yyyy}-${mm}-01`;
+
+    initTimeDropdowns();
+    document.getElementById('candidate-list').innerHTML = `<p style="color:#3b82f6; margin:10px; font-weight:bold;">🔄 シートを解析し、最新の空き枠を読み込み中...</p>`;
+
+    google.script.run
+      .withSuccessHandler(function(data) {
+        baseClinicsMaster = data.bases;
+        busyShiftsData = data.busyShifts;
+        wagesMaster = data.wages; 
+        
+        const yearSelect = document.getElementById('target-year');
+        yearSelect.innerHTML = "";
+        const currentYear = new Date().getFullYear();
+        let hasCurrentYear = false;
+        
+        data.years.forEach(y => {
+          yearSelect.innerHTML += `<option value="${y}">${y}年度</option>`;
+          if (parseInt(y, 10) === currentYear) hasCurrentYear = true;
+        });
+
+        if (hasCurrentYear) {
+          yearSelect.value = currentYear;
+        } else if (data.years.length > 0) {
+          yearSelect.value = data.years[0]; 
+        }
+        
+        toggleEmploymentType(); 
+        searchAvailableShifts();
+        document.getElementById('is-manager').addEventListener('change', calculateCosts);
+      })
+      .withFailureHandler(function(err) {
+        alert("データ取得失敗: " + err.message);
+      })
+      .getInitialData();
+  };
+
+  function onYearChange() { toggleEmploymentType(); searchAvailableShifts(); }
+  function onJoinDateChange() { toggleEmploymentType(); searchAvailableShifts(); }
+
+  function initTimeDropdowns(closeTime = 21) {
+    const start = document.getElementById('start-time');
+    const end = document.getElementById('end-time');
+    start.innerHTML = ""; end.innerHTML = "";
+    for(let h=9; h<=closeTime; h++) {
+      start.innerHTML += `<option value="${h}">${h}:00</option>`;
+      end.innerHTML += `<option value="${h}">${h}:00</option>`;
+    }
+  }
+
+  function toggleEmploymentType() {
+    const empType = document.querySelector('input[name="emp"]:checked').value;
+    const costContainer = document.getElementById('cost-box-container');
+    const periodContainer = document.getElementById('period-options-container');
+    const selYear = parseInt(document.getElementById('target-year').value) || new Date().getFullYear();
+    const nextY = selYear + 1;
+    const jd = document.getElementById('join-date').value;
+    const defaultStart = jd ? jd.replace(/-/g, '/') : `${selYear}/04/01`;
+
+    if (empType === "常勤") {
+      periodContainer.innerHTML = `
+        <div style="font-size:0.85rem; margin-bottom:4px; display:flex; gap:12px;">
+          <label><input type="radio" name="period_type" value="standard" checked onchange="togglePeriodInputs()"> 標準</label>
+          <label><input type="radio" name="period_type" value="custom" onchange="togglePeriodInputs()"> カスタム</label>
+        </div>
+        <div style="font-size:0.85rem; display:flex; align-items:center; gap:6px;">
+          <input type="text" id="period-start" value="${defaultStart}" style="width:90px; padding:2px; border: 1px solid #cbd5e1; border-radius: 4px;" disabled>
+          <span>〜</span>
+          <span style="color:#666;">${nextY}/03/31</span>
+        </div>
+      `;
+      costContainer.innerHTML = `
+        <span class="sec-title" style="border-bottom: 1px solid #cbd5e1; padding-bottom: 2px; margin-bottom: 4px;">コスト比較 (常勤)</span>
+        <div class="flex-row" style="margin-bottom:2px; font-size:0.85rem;"><span>月間 採用維持</span><strong id="m-maintain-cost">¥ 0</strong></div>
+        <div class="flex-row" id="manager-cost-row" style="display:none; color:#ea580c; margin-bottom:2px; font-size:0.85rem;"><span>月間 管理手当</span><strong id="m-manager-cost">¥ 0</strong></div>
+        <div class="flex-row" id="surplus-cost-row" style="display:none; color:#dc2626; margin-bottom:2px; font-size:0.85rem;"><span>月間 余剰(被り)</span><strong id="m-surplus-cost">¥ 0</strong></div>
+        <div class="flex-row" style="margin-bottom:2px; font-size:0.85rem;"><span>月間 スポット代替</span><strong id="m-spot-cost">¥ 0</strong></div>
+        <div class="flex-row" id="diff-cost-row" style="color:#2563eb; border-bottom: 1px dashed #d1d5db; padding-bottom: 2px; margin-bottom: 4px;">
+          <strong style="font-size:0.85rem;" id="m-diff-label">月間 差分メリット</strong><strong style="font-size:1rem;" id="m-diff-cost">¥ 0</strong></div>
+        <div class="flex-row" style="margin-bottom:2px; font-size:0.85rem;"><span>年間 採用維持</span><strong id="y-maintain-cost">¥ 0</strong></div>
+        <div class="flex-row" id="manager-cost-row-y" style="display:none; color:#ea580c; margin-bottom:2px; font-size:0.85rem;"><span>年間 管理手当</span><strong id="y-manager-cost">¥ 0</strong></div>
+        <div class="flex-row" id="surplus-cost-row-y" style="display:none; color:#dc2626; margin-bottom:2px; font-size:0.85rem;"><span>年間 余剰(被り)</span><strong id="y-surplus-cost">¥ 0</strong></div>
+        <div class="flex-row" style="margin-bottom:2px; font-size:0.85rem;"><span>年間 スポット代替</span><strong id="y-spot-cost">¥ 0</strong></div>
+        <div class="flex-row" id="y-diff-cost-row" style="color:#2563eb;">
+          <strong style="font-size:0.85rem;" id="y-diff-label">年間 差分メリット</strong><strong style="font-size:1rem;" id="y-diff-cost">¥ 0</strong></div>
+      `;
+    } else {
+      periodContainer.innerHTML = `
+        <div style="font-size:0.85rem; margin-bottom:4px; display:flex; gap:10px;">
+          <label><input type="radio" name="period_type" value="h1" onchange="togglePeriodInputs()"> 上期</label>
+          <label><input type="radio" name="period_type" value="h2" checked onchange="togglePeriodInputs()"> 下期</label>
+          <label><input type="radio" name="period_type" value="custom" onchange="togglePeriodInputs()"> カスタム</label>
+        </div>
+        <div style="font-size:0.85rem; display:flex; align-items:center; gap:4px;">
+          <input type="text" id="period-start" value="${defaultStart}" style="width:85px; padding:2px; border: 1px solid #cbd5e1; border-radius: 4px;" disabled>
+          <span>〜</span>
+          <input type="text" id="period-end" value="${nextY}/03/31" style="width:85px; padding:2px; border: 1px solid #cbd5e1; border-radius: 4px;" disabled>
+        </div>
+      `;
+      costContainer.innerHTML = `
+        <span class="sec-title" style="border-bottom: 1px solid #cbd5e1; padding-bottom: 2px; margin-bottom: 4px;">コスト計算 (非常勤)</span>
+        <div class="flex-row" style="margin-bottom:2px; font-size:0.85rem;"><span>週間 コスト</span><strong style="font-size:1rem; color:#3b82f6;" id="w-part-cost">¥ 0</strong></div>
+        <div class="flex-row" id="surplus-cost-row-w" style="display:none; color:#dc2626; margin-bottom:2px; font-size:0.85rem;"><span>週間 余剰(被り)</span><strong id="w-surplus-cost">¥ 0</strong></div>
+        <div class="flex-row" style="margin-bottom:2px; font-size:0.85rem;"><span>月間 コスト(4.33週)</span><strong style="font-size:1rem; color:#3b82f6;" id="m-part-cost">¥ 0</strong></div>
+        <div class="flex-row" id="surplus-cost-row" style="display:none; color:#dc2626; margin-bottom:0; font-size:0.85rem;"><span>月間 余剰(被り)</span><strong id="m-surplus-cost">¥ 0</strong></div>
+      `;
+    }
+    calculateCosts();
+  }
+
+  function togglePeriodInputs() {
+    const type = document.querySelector('input[name="period_type"]:checked').value;
+    const start = document.getElementById('period-start');
+    const end = document.getElementById('period-end');
+    if(start) start.disabled = (type !== 'custom');
+    if(end) end.disabled = (type !== 'custom');
+  }
+
+  function getPeriodString() {
+    const empType = document.querySelector('input[name="emp"]:checked').value;
+    const y = parseInt(document.getElementById('target-year').value) || new Date().getFullYear();
+    const nextY = y + 1;
+    const jd = document.getElementById('join-date').value;
+    const st = jd ? jd.replace(/-/g, '/') : `${y}/04/01`;
+    
+    if (empType === "常勤") {
+      const pType = document.querySelector('input[name="period_type"]:checked')?.value || "standard";
+      if(pType === "standard") return `${st}〜${nextY}/03/31`; 
+      const customSt = document.getElementById('period-start')?.value || st;
+      const customEn = document.getElementById('period-end')?.value || `${nextY}/03/31`;
+      return `${customSt}〜${customEn}`;
+    } else {
+      const pType = document.querySelector('input[name="period_type"]:checked')?.value || "h2";
+      if(pType === "h1") return `${st}〜${y}/09/30`;
+      if(pType === "h2") return `${st}〜${nextY}/03/31`;
+      const customSt = document.getElementById('period-start')?.value || st;
+      const customEn = document.getElementById('period-end')?.value || `${nextY}/03/31`;
+      return `${customSt}〜${customEn}`;
+    }
+  }
+
+  function switchDayTab(day) {
+    currentDayTab = day;
+    document.querySelectorAll('.tab-btn').forEach(t => t.classList.toggle('active', t.innerText === day));
+    searchAvailableShifts();
+  }
+
+  function getAvailableTimeText(baseName, day, targetYear, ignoreParttime) {
+    const joinDateStr = document.getElementById('join-date').value;
+    const joinDateObj = joinDateStr ? new Date(joinDateStr) : null;
+    let closeTime = baseName.includes("北葛西") ? 20 : 21;
+    let availableHours = [];
+    
+    for(let h=9; h<closeTime; h++) {
+      if (h === 13 || h === 14) continue; 
+      availableHours.push(h);
+    }
+    
+    let busy = busyShiftsData.filter(s => {
+      if (String(s.year) !== String(targetYear)) return false; 
+      if (s.base !== baseName || s.day !== day) return false;
+      if (ignoreParttime && s.note.includes("定期非常勤")) return false;
+      if (joinDateObj) {
+        if (s.retireDate && new Date(s.retireDate) < joinDateObj) return false; 
+        if (s.shiftEnd && new Date(s.shiftEnd) < joinDateObj) return false;
+      }
+      return true;
+    });
+
+    busy.forEach(b => { availableHours = availableHours.filter(h => h < b.startH || h >= b.endH); });
+
+    if (window.allowMultipleBasesChecked) {
+      let hasNight = availableHours.some(h => h >= 18);
+      if (!hasNight) {
+        availableHours = availableHours.filter(h => h < 15);
+      }
+    }
+
+    if (availableHours.length === 0) return null; 
+
+    let blocks = [];
+    let currentStart = availableHours[0];
+    let prev = availableHours[0];
+
+    for (let i = 1; i < availableHours.length; i++) {
+      if (availableHours[i] === prev + 1) {
+        prev = availableHours[i];
+      } else {
+        blocks.push(`${currentStart}:00〜${prev + 1}:00`);
+        currentStart = availableHours[i];
+        prev = availableHours[i];
+      }
+    }
+    blocks.push(`${currentStart}:00〜${prev + 1}:00`);
+    
+    let allDayStr = `9:00〜13:00 / 15:00〜${closeTime}:00`;
+    let resStr = blocks.join(' / ');
+    if (resStr === allDayStr) return "全時間帯";
+    return resStr;
+  }
+
+  window.toggleAllowMultiple = function(el) {
+    window.allowMultipleBasesChecked = el.checked;
+    searchAvailableShifts();
+  };
+
+  function searchAvailableShifts() {
+    const listDiv = document.getElementById('candidate-list');
+    listDiv.innerHTML = `<p style="color:#3b82f6; font-size:0.95rem; margin:10px; font-weight:bold;">🔄 候補を再計算中...</p>`;
+
+    setTimeout(() => {
+      listDiv.innerHTML = "";
+      if(baseClinicsMaster.length === 0) return;
+
+      const areaRadio = document.querySelector('input[name="area"]:checked').value;
+      const subjRadio = document.querySelector('input[name="subj"]:checked').value;
+      const targetYear = document.getElementById('target-year').value;
+      const ignoreParttime = document.getElementById('ignore-parttime').checked;
+      const checkedGroups = Array.from(document.querySelectorAll('input[name="base-group"]:checked')).map(cb => cb.value);
+      const daysToCheck = currentDayTab === "全曜日" ? ["月", "火", "水", "木", "金", "土", "日"] : [currentDayTab];
+
+      let hasSelectedInCurrentTab = false;
+      const selectedDays = selectedShifts.map(s => s.day);
+
+      selectedShifts.forEach((s, index) => {
+        if (currentDayTab !== "全曜日" && s.day !== currentDayTab) return;
+        hasSelectedInCurrentTab = true;
+        const item = document.createElement('div');
+        item.className = "box"; 
+        item.style.padding = "6px 10px"; item.style.marginBottom = "6px";
+        item.style.backgroundColor = "#fff7ed"; 
+        item.style.borderColor = "#fdba74";
+        item.style.borderLeft = "4px solid #f97316";
+        item.innerHTML = `
+          <span style="color:#c2410c; font-size:0.75rem; font-weight:bold;">[選択済み・ロック中]</span><br>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <strong style="color:#111; font-size:0.95rem;">【${s.base}】 ${s.day}曜日</strong>
+              <span style="margin-left:10px; color:#c2410c; font-weight:bold; font-size:0.85rem;">(${s.time})</span>
+            </div>
+            <button class="btn" style="background-color:#ef4444; color:white; padding:4px 10px; font-size:0.85rem; border:none; border-radius:4px; cursor:pointer;" onclick="removeShift(${index})">✖ 解除</button>
+          </div>
+        `;
+        listDiv.appendChild(item);
+      });
+
+      if (hasSelectedInCurrentTab || selectedShifts.length > 0) {
+        let checkedStr = window.allowMultipleBasesChecked ? "checked" : "";
+        const cbBox = document.createElement('div');
+        cbBox.className = "box";
+        cbBox.style.cssText = "background-color: #eff6ff; border-color: #bfdbfe; padding:6px 10px; margin-bottom:6px;";
+        cbBox.innerHTML = `
+          <label style="font-size: 0.85rem; color: #1e3a8a; font-weight: bold; margin:0; display:flex; align-items: center; cursor:pointer;">
+            <input type="checkbox" id="allow-multiple-bases" ${checkedStr} onchange="window.toggleAllowMultiple(this)"> 🔄 同日複数拠点(午前/夜間等)を許可
+          </label>
+        `;
+        listDiv.appendChild(cbBox);
+      }
+
+      let filtered = baseClinicsMaster.filter(c => {
+        if (c.isHidden) return false; 
+        if (c.area !== areaRadio || c.subj !== subjRadio) return false;
+        if (areaRadio === "関東" && !checkedGroups.includes(c.group)) return false;
+        const joinDateStr = document.getElementById('join-date').value;
+        const joinDateObj = joinDateStr ? new Date(joinDateStr) : new Date();
+        if (c.openDate && new Date(c.openDate) > joinDateObj) return false;
+        return true;
+      });
+      
+      let renderedCount = 0;
+
+      daysToCheck.forEach(day => {
+        let dayShifts = selectedShifts.filter(s => s.day === day);
+        let isSelected = dayShifts.length > 0;
+
+        if (isSelected) {
+          if (!window.allowMultipleBasesChecked) return;
+          if (dayShifts.length >= 2) return;
+
+          let cannotCombine = dayShifts.some(s => {
+            let isAmOnly = (s.startH === 9 && s.endH === 13);
+            let isPmNight = (s.startH >= 15);
+            return !(isAmOnly || isPmNight); 
+          });
+          if (cannotCombine) return; 
+        }
+
+        const customItem = document.createElement('div');
+        customItem.className = "box"; 
+        customItem.style.padding = "6px 10px"; customItem.style.marginBottom = "4px";
+        customItem.style.backgroundColor = "#e0e7ff"; 
+        customItem.style.borderColor = "#a5b4fc";
+        customItem.innerHTML = `
+          <span style="color:#4338ca; font-size:0.75rem; font-weight:bold;">[フリー入力]</span><br>
+          <strong style="color:#111; font-size:0.95rem;">【自由設定】 ${day}曜日</strong>
+          <span style="margin-left:10px; color:#4338ca; font-weight:bold; font-size:0.8rem;">(被り許容)</span>
+          <button class="btn btn-add" style="background-color:#4f46e5; padding:3px 8px; font-size:0.8rem;" onclick="openTimeModal('カスタム', '${day}')">＋ 自由設定</button>
+        `;
+        listDiv.appendChild(customItem);
+        renderedCount++;
+
+        filtered.forEach((c) => {
+          const availText = getAvailableTimeText(c.base, day, targetYear, ignoreParttime);
+          if (!availText) return; 
+
+          renderedCount++;
+          const item = document.createElement('div');
+          item.className = "box"; item.style.padding = "6px 10px"; item.style.marginBottom = "4px";
+          item.innerHTML = `
+            <span style="color:#64748b; font-size:0.75rem; font-weight:bold;">[${c.group} / ${c.subj}]</span><br>
+            <strong style="color:#111; font-size:0.95rem;">【${c.base}】 ${day}曜日</strong>
+            <span style="margin-left:10px; color:#059669; font-weight:bold; font-size:0.8rem;">(空き: ${availText})</span>
+            <button class="btn btn-add" style="padding:3px 8px; font-size:0.8rem;" onclick="openTimeModal('${c.base}', '${day}')">＋ 時間設定</button>
+          `;
+          listDiv.appendChild(item);
+        });
+      });
+
+      if (renderedCount === 0 && !hasSelectedInCurrentTab) {
+        const noItem = document.createElement('p');
+        noItem.style.cssText = "color:#666; font-size:0.85rem; margin:10px;";
+        noItem.innerText = "※該当する空き拠点はありませんが、自由設定からの追加は可能です。";
+        listDiv.appendChild(noItem);
+      }
+    }, 50);
+  }
+</script>

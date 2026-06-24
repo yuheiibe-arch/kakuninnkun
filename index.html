@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <?!= include('css'); ?>
+  <style>
+    body { overflow: hidden; margin: 0; padding: 0; background-color: #f8fafc; }
+    .container { height: 100vh; padding: 12px 16px; box-sizing: border-box; display: flex; gap: 12px; }
+    .pane { padding: 12px; background: #ffffff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex; flex-direction: column; }
+    .pane-left { flex: 0 0 280px; overflow-y: hidden; }
+    .box { padding: 8px 10px; margin-bottom: 8px; border-radius: 6px; border: 1px solid #e2e8f0; }
+    h2 { margin-top: 0; margin-bottom: 8px; font-size: 1.05rem; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 4px; }
+    .sec-title { margin-bottom: 4px; font-size: 0.85rem; font-weight: bold; color: #475569; display: block; }
+    .filter-table { width: 100%; border-collapse: collapse; }
+    .filter-table td { padding: 2px 0; font-size: 0.85rem; color: #334155; }
+    input[type="radio"], input[type="checkbox"] { margin-right: 4px; transform: scale(1.05); cursor: pointer; margin-top: 0; }
+  </style>
+</head>
+<body>
+
+  <header style="padding: 6px 16px; display: flex; justify-content: space-between; align-items: center; background: #f97316; color: white;">
+    <h1 style="font-size: 1.15rem; margin: 0;">✨ 確認くん</h1>
+    <button class="btn-header" style="padding: 4px 12px; font-size: 0.85rem; background: rgba(255,255,255,0.2); border: none; color: white; border-radius: 4px; cursor: pointer;" onclick="resetApp()">↻ リセット</button>
+  </header>
+
+  <div class="container">
+    <div class="pane pane-left">
+      <h2>1. 検索条件</h2>
+      
+      <div class="box" style="background-color: #fff7ed; border-color: #fed7aa; display: flex; justify-content: space-between; align-items: center;">
+        <span class="sec-title" style="margin:0; color: #c2410c;">対象年度</span>
+        <select id="target-year" onchange="onYearChange()" style="width: 100px; padding: 2px 4px; font-weight: bold; font-size:0.85rem; border-radius: 4px;"></select>
+      </div>
+
+      <div class="box">
+        <table class="filter-table">
+          <tr>
+            <td style="width: 45px; vertical-align: middle;">雇用</td>
+            <td>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+                <label style="display: flex; align-items: center; cursor: pointer; margin: 0;"><input type="radio" name="emp" value="常勤" checked onchange="toggleEmploymentType()">常勤</label>
+                <label style="display: flex; align-items: center; cursor: pointer; margin: 0;"><input type="radio" name="emp" value="非常勤" onchange="toggleEmploymentType()">非常勤</label>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="vertical-align: middle;">エリア</td>
+            <td>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+                <label style="display: flex; align-items: center; cursor: pointer; margin: 0;"><input type="radio" name="area" value="関東" checked onchange="searchAvailableShifts()">関東</label>
+                <label style="display: flex; align-items: center; cursor: pointer; margin: 0;"><input type="radio" name="area" value="関西" onchange="searchAvailableShifts()">関西</label>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding-bottom:0; vertical-align: middle;">科目</td>
+            <td style="padding-bottom:0;">
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+                <label style="display: flex; align-items: center; cursor: pointer; margin: 0;"><input type="radio" name="subj" value="小児科" checked onchange="searchAvailableShifts()">小児科</label>
+                <label style="display: flex; align-items: center; cursor: pointer; margin: 0;"><input type="radio" name="subj" value="内科" onchange="searchAvailableShifts()">内科</label>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="box">
+        <span class="sec-title">拠点グループ</span>
+        <div id="group-checkboxes-container" style="display: flex; flex-wrap: wrap; gap: 4px; font-size: 0.8rem; padding-top: 2px;">
+          <label style="width: 45%; display: flex; align-items: center;"><input type="checkbox" name="base-group" value="東京" checked onchange="searchAvailableShifts()"> 東京</label>
+          <label style="width: 45%; display: flex; align-items: center;"><input type="checkbox" name="base-group" value="埼玉" checked onchange="searchAvailableShifts()"> 埼玉</label>
+          <label style="width: 45%; display: flex; align-items: center;"><input type="checkbox" name="base-group" value="千葉" checked onchange="searchAvailableShifts()"> 千葉</label>
+          <label style="width: 45%; display: flex; align-items: center;"><input type="checkbox" name="base-group" value="神奈川" checked onchange="searchAvailableShifts()"> 神奈川</label>
+          <label style="width: 45%; display: flex; align-items: center;"><input type="checkbox" name="base-group" value="茨城" checked onchange="searchAvailableShifts()"> 茨城</label>
+        </div>
+      </div>
+
+      <div class="box" style="background-color: #f8fafc;">
+        <span class="sec-title">入職日</span>
+        <input type="date" id="join-date" style="width: 100%; padding: 2px 4px; font-size:0.85rem; border: 1px solid #cbd5e1; border-radius: 4px; box-sizing: border-box;" onchange="onJoinDateChange()">
+      </div>
+
+      <div class="box" style="background-color: #f8fafc;">
+        <span class="sec-title">期間設定</span>
+        <div id="period-options-container"></div>
+      </div>
+
+      <div class="box" style="background-color: #f0fdf4; border-color: #bbf7d0;">
+        <label style="font-size: 0.8rem; color: #166534; font-weight: bold; margin:0; display:flex; align-items: center; cursor:pointer;">
+          <input type="checkbox" id="ignore-parttime" onchange="searchAvailableShifts()"> 定期非常勤を無視して空き枠にする
+        </label>
+      </div>
+    </div>
+
+    <div class="pane pane-center" style="flex: 1.2;">
+      <h2>2. シフト検索 ＆ 構築</h2>
+
+      <div class="tab-container" id="day-tabs" style="margin-bottom: 6px;">
+        <button class="tab-btn active" onclick="switchDayTab('全曜日')">全曜</button>
+        <button class="tab-btn" onclick="switchDayTab('月')">月</button>
+        <button class="tab-btn" onclick="switchDayTab('火')">火</button>
+        <button class="tab-btn" onclick="switchDayTab('水')">水</button>
+        <button class="tab-btn" onclick="switchDayTab('木')">木</button>
+        <button class="tab-btn" onclick="switchDayTab('金')">金</button>
+        <button class="tab-btn" onclick="switchDayTab('土')">土</button>
+        <button class="tab-btn" onclick="switchDayTab('日')">日</button>
+      </div>
+
+      <span class="sec-title">▼ 空き拠点候補（クリックして時間設定）</span>
+      <div id="candidate-list" style="flex: 1; overflow-y: auto; margin-bottom: 6px; min-height: 80px;"></div>
+
+      <div class="alert-box" id="parttime-alert" style="padding: 4px 8px; margin-bottom: 6px; font-size: 0.8rem;"></div>
+
+      <div class="box" id="gauge-box" style="border-left: 5px solid #FF7E5F; margin-bottom: 6px; padding: 6px 10px;">
+        <div class="flex-row" style="margin-bottom:0;">
+          <span><strong>実働</strong>: <span id="total-hours" style="font-size: 1.1rem; color: #ea580c; font-weight: bold;">0 時間</span> (適正: 20〜40h)</span>
+        </div>
+        <div class="gauge-bar" style="height:8px; margin-top:4px;"><div class="gauge-fill" id="gauge-fill-bar"></div></div>
+      </div>
+
+      <div class="box" style="height: 120px; display: flex; flex-direction: column; margin-bottom: 0;">
+        <div class="flex-row" style="margin-bottom:4px;">
+          <span class="sec-title" style="margin-bottom:0;">確定シフト (自動整形)</span>
+          <div style="font-size: 0.8rem; display: flex; align-items: center;">
+            祝日:
+            <label style="margin:0 6px 0 2px; display: flex; align-items: center;"><input type="radio" name="hol" value="なし" checked onchange="updateFormattedText()">無</label>
+            <label style="display: flex; align-items: center;"><input type="radio" name="hol" value="あり" onchange="updateFormattedText()">有</label>
+            <span style="margin-left:8px;">年末年始:</span>
+            <label style="margin:0 6px 0 2px; display: flex; align-items: center;"><input type="radio" name="ny" value="なし" checked onchange="updateFormattedText()">無</label>
+            <label style="display: flex; align-items: center;"><input type="radio" name="ny" value="あり" onchange="updateFormattedText()">有</label>
+          </div>
+        </div>
+        <textarea id="formatted-schedule" readonly style="flex: 1; font-size: 0.85rem; padding:6px; border: 1px solid #cbd5e1; border-radius: 4px; resize: none;"></textarea>
+      </div>
+    </div>
+
+    <div class="pane pane-right" style="display: flex; flex-direction: column; flex: 1;">
+      <h2>3. シミュレーション＆出力</h2>
+      <div class="box" style="margin-bottom: 6px;">
+        <div class="flex-split" style="margin-bottom: 4px;">
+          <div style="flex: 3;"><span class="sec-title">医師名</span><input type="text" id="doc-name" placeholder="医療 太郎" style="font-size:0.85rem; padding:2px; width:90%; border: 1px solid #cbd5e1; border-radius: 4px;"></div>
+          <div style="flex: 1; display: flex; flex-direction: column; align-items: center;">
+            <span class="sec-title" style="margin-bottom:0;">管理</span>
+            <label class="switch" style="transform: scale(0.7); margin-top:-2px;"><input type="checkbox" id="is-manager"><span class="slider"></span></label>
+          </div>
+        </div>
+        <div class="flex-split">
+          <div style="flex: 2;"><span class="sec-title">想定平均時給</span><input type="number" id="hourly-rate" value="10000" oninput="calculateCosts()" style="font-size:0.85rem; padding:2px; width:90%; border: 1px solid #cbd5e1; border-radius: 4px;"></div>
+          <div style="flex: 1;"></div>
+        </div>
+      </div>
+
+      <div class="box" id="sim-box-container" style="display:none; font-size: 0.75rem; margin-bottom: 6px;"></div>
+
+      <div class="box" id="cost-box-container" style="margin-bottom: 12px;"></div>
+      
+      <div class="box" style="background-color: #fef2f2; border-color: #fca5a5; margin-bottom: 0; margin-top: auto;">
+        <span class="sec-title" style="color: #c53030; margin-bottom:4px;">出力 ＆ Chatwork共有</span>
+        <button class="btn btn-blue" style="margin-bottom: 6px; padding:6px; font-size:0.85rem;" onclick="triggerPdfOutput()">📄 PDF提案書を出力</button>
+        <div class="flex-split" style="gap: 6px;">
+          <div style="flex: 2;">
+            <select id="cw-room-select" style="font-size:0.85rem; padding:4px; border: 1px solid #cbd5e1; border-radius: 4px; width: 100%;">
+              <option value="414824409">採用</option>
+              <option value="414824416">シフト管理</option>
+            </select>
+          </div>
+          <div style="flex: 1.2;">
+            <button class="btn btn-chatwork" style="padding: 4px 0; font-size:0.85rem; width: 100%;" onclick="triggerChatworkSend()">✉ 送信</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="time-modal">
+    <div class="modal-box">
+      <div class="modal-title" id="modal-base-title">【拠点名】時間帯を調整</div>
+      <p style="font-size: 0.85rem; color: #ea580c; margin-top: -5px; margin-bottom: 10px; font-weight: bold;" id="modal-busy-info"></p>
+
+      <span class="sec-title">① クイック選択（ボタンで一発決定）</span>
+      <div class="pkg-btn-group">
+        <button class="pkg-btn" data-pkg="午前" onclick="selectPkg('午前', '9:00', '13:00')">午前 (4h)</button>
+        <button class="pkg-btn" data-pkg="午後" onclick="selectPkg('午後', '15:00', '18:00')">午後 (3h)</button>
+        <button class="pkg-btn" data-pkg="夜間" onclick="selectPkg('夜間', '18:00', '21:00')">夜間 (3h)</button>
+        <button class="pkg-btn" data-pkg="午前午後" onclick="selectPkg('午前午後', '9:00', '18:00')">午前＋午後 (7h)</button>
+        <button class="pkg-btn" data-pkg="午後夜間" onclick="selectPkg('午後夜間', '15:00', '21:00')">午後＋夜間 (6h)</button>
+        <button class="pkg-btn" data-pkg="フルタイム" onclick="selectPkg('フルタイム', '9:00', '21:00')">フル (10h)</button>
+      </div>
+
+      <span class="sec-title">② カスタム調整（1時間単位で微調整）</span>
+      <div class="custom-time-row">
+        <select id="start-time" onchange="onCustomTimeChange()"></select>
+        <span>〜</span>
+        <select id="end-time" onchange="onCustomTimeChange()"></select>
+        <span style="margin-left:auto; font-weight:bold; color:#ea580c;" id="custom-hours-text">(0時間)</span>
+      </div>
+      <div class="modal-error" id="modal-error-msg"></div>
+
+      <div style="background-color: #fee2e2; border: 1px solid #fca5a5; padding: 6px; margin: 10px 0; border-radius: 4px;">
+        <label style="font-size: 0.85rem; color: #991b1b; font-weight: bold; margin:0; display:flex; align-items:center; cursor:pointer;">
+          <input type="checkbox" id="modal-unlock-overlap" onchange="refreshModalUI()"> 
+          <span style="margin-left:5px;">🔓 ロック解除 (既存のシフトとの重複を許可)</span>
+        </label>
+      </div>
+
+      <div class="flex-split">
+        <button class="btn" style="background-color:#9ca3af;" onclick="closeModal()">キャンセル</button>
+        <button class="btn btn-blue" id="modal-commit-btn" onclick="commitSelectedShift()">確定して追加</button>
+      </div>
+    </div>
+  </div>
+
+  <?!= include('js_main'); ?>
+  <?!= include('js_modal'); ?>
+  <?!= include('js_api'); ?>
+</body>
+</html>
