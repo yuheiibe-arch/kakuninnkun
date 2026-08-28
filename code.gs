@@ -1,16 +1,53 @@
 /**
  * ==========================================
  * Section 1: バックエンド（コード.gs）
- * 最終完成版
+ * 最終完成版 ＋ シフト構想ボード合体版
  * ==========================================
  */
 
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
+  
+  // 1. 既存の「採用ツール」メニュー
   ui.createMenu('🌟 採用ツール')
     .addItem('起動', 'openAppUi')
     .addToUi();
+
+  // 2. 今回追加する「シフト構想ボード」メニュー
+  ui.createMenu('🌟 構想ボード')
+    .addItem('ボード作成ツールを起動', 'showBoardDialog')
+    .addToUi();
 }
+
+
+/**
+ * ==========================================
+ * 🌟 シフト構想ボード用の新規追加関数
+ * ==========================================
+ */
+
+function showBoardDialog() {
+  // 前回作成いただいた Dialog_Board.html を呼び出します
+  const html = HtmlService.createTemplateFromFile('Dialog_Board');
+  const ui = html.evaluate().setWidth(400).setHeight(450);
+  SpreadsheetApp.getUi().showModalDialog(ui, 'シフト構想ボード 作成ツール');
+}
+
+function processBoardGeneration(params) {
+  // params: { snapshotDate: "2026-10-01", targetYear: "2026", targetArea: "東京" }
+  console.log(`構想ボード生成開始: ${params.targetArea}エリア (基準日: ${params.snapshotDate})`);
+  
+  // ※ここに次回、爆速マスタ読み取り＆出力ロジックを組み込みます
+  
+  return `${params.targetArea} エリアのボード生成が完了しました！`;
+}
+
+
+/**
+ * ==========================================
+ * 🌟 採用ツール用の既存関数群（元のまま一切変更なし）
+ * ==========================================
+ */
 
 function openAppUi() {
   const template = HtmlService.createTemplateFromFile('index');

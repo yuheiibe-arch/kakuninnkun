@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <style>
+      body { font-family: sans-serif; padding: 20px; color: #333; }
+      .form-group { margin-bottom: 20px; }
+      label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 13px; }
+      select, input { width: 100%; padding: 8px; box-sizing: border-box; font-size: 14px; border: 1px solid #ccc; border-radius: 4px;}
+      button { width: 100%; padding: 12px; background-color: #4285f4; color: white; border: none; border-radius: 4px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.2s;}
+      button:disabled { background-color: #cccccc; cursor: not-allowed; }
+      #status { margin-top: 15px; font-weight: bold; text-align: center; white-space: pre-wrap; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    
+    <div class="form-group">
+      <label>基準日（スナップショット）</label>
+      <select id="snapshot">
+        <option value="10-01">10月1日時点 (同年秋のシミュレーション)</option>
+        <option value="03-31">3月31日時点 (翌年春のシミュレーション)</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label>対象年度（マスタ読み取り用）</label>
+      <input type="number" id="targetYear" value="2026">
+    </div>
+
+    <div class="form-group">
+      <label>実行モード</label>
+      <select id="targetArea">
+        <option value="ALL" selected>全エリア（順々に自動全更新）</option>
+        <option value="東京">東京エリアのみ（部分上書き）</option>
+        <option value="埼玉">埼玉エリアのみ（部分上書き）</option>
+        <option value="神奈川">神奈川エリアのみ（部分上書き）</option>
+        <option value="千葉">千葉エリアのみ（部分上書き）</option>
+        <option value="茨城">茨城エリアのみ（部分上書き）</option>
+        <option value="関西">関西エリアのみ（部分上書き）</option>
+      </select>
+    </div>
+
+    <button id="execBtn" onclick="startProcess()">ボードを生成する</button>
+    <div id="status"></div>
+
+    <script>
+      const ALL_AREAS = ["東京", "埼玉", "神奈川", "千葉", "茨城", "関西"];
+      let currentAreaIndex = 0;
+      let selectedAreas = [];
+      let isProcessing = false;
+      let globalParams = {};
+
+      function startProcess() {
+        if (isProcessing) return;
+        
+        const btn = document.getElementById('execBtn');
+        const status = document.getElementById('status');
+        const areaVal = document.getElementById('targetArea').value;
+        const monthDay = document.getElementById('snapshot').value;
+        const year = document.getElementById('targetYear').value;
+        
+        let actualYear = parseInt(year, 10);
+        if (monthDay === "03-31") actualYear += 1;
+        
+        globalParams = {
+          snapshotDate: `${actualYear}-${monthDay}`,
+          targetYear: year
+        };
+
+        if (areaVal === "ALL") {
+          selectedAreas = [...ALL_AREAS];
+        } else {
+          selectedAreas = [areaVal];
+        }
+        
+        currentAreaIndex = 0;
+        isProcessing = true;
+        btn.disabled = true;
+        status.style.color = "#1a73e8";
+        
+        processNextArea();
+      }
+
+      function processNextArea() {
+        const status = document.getElementById('status');
+        
+        if (currentAreaIndex >= selectedAreas.length) {
+          status.style.color = "#34a853";
+          status.innerText = "✨ ボードの生成が完了しました！\nシートをご確認ください。";
+          document.getElementById('execBtn').disabled = false;
+          isProcessing = false;
+          return;
+        }
+        
+        const targetArea = selectedAreas[currentAreaIndex];
+        const isAllMode = document.getElementById('targetArea').value === "ALL";
+        
+        status.innerText = `⏳ 生成中... [ ${targetArea} エリア ]\n(${currentAreaIndex + 1} / ${selectedAreas.length})`;
+        
+        const params = {
+          ...globalParams,
+          targetArea: targetArea,
+          // ALLモードの1発目だけシートを全クリアさせるフラグ
+          isFirst: (isAllMode && currentAreaIndex === 0)
+        };
+
+        google.script.run
+          .withSuccessHandler(function(res) {
+            currentAreaIndex++;
+            processNextArea();
+          })
+          .withFailureHandler(function(err) {
+            status.style.color = "#d93025";
+            status.innerText = `❌ エラーが発生しました (${targetArea})\n` + err.message;
+            document.getElementById('execBtn').disabled = false;
+            isProcessing = false;
+          })
+          .processBoardGeneration(params);
+      }
+    </script>
+  </body>
+</html>
