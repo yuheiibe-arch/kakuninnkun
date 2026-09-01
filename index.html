@@ -4,10 +4,12 @@
   <base target="_top">
   <?!= include('css'); ?>
   <style>
-    body { overflow: hidden; margin: 0; padding: 0; background-color: #f8fafc; }
-    .container { height: 100vh; padding: 12px 16px; box-sizing: border-box; display: flex; gap: 12px; }
-    .pane { padding: 12px; background: #ffffff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex; flex-direction: column; }
-    .pane-left { flex: 0 0 280px; overflow-y: hidden; }
+    /* ★ スクロールできるように修正 */
+    body { overflow: auto; margin: 0; padding: 0; background-color: #f8fafc; }
+    .container { min-height: 100vh; height: auto; padding: 12px 16px; box-sizing: border-box; display: flex; gap: 12px; align-items: stretch; }
+    .pane { padding: 12px; background: #ffffff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex; flex-direction: column; overflow-y: auto; }
+    .pane-left { flex: 0 0 280px; overflow-y: auto; }
+    
     .box { padding: 8px 10px; margin-bottom: 8px; border-radius: 6px; border: 1px solid #e2e8f0; }
     h2 { margin-top: 0; margin-bottom: 8px; font-size: 1.05rem; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 4px; }
     .sec-title { margin-bottom: 4px; font-size: 0.85rem; font-weight: bold; color: #475569; display: block; }
@@ -77,6 +79,9 @@
 
       <div class="box" style="background-color: #f8fafc;">
         <span class="sec-title">入職日</span>
+        <label style="font-size: 0.75rem; color: #ea580c; font-weight: bold; margin-bottom: 6px; display:flex; align-items: center; cursor:pointer;">
+          <input type="checkbox" id="next-year-mode" onchange="toggleNextYearMode()"> 次年度採用モード (4/1入職・定期無視)
+        </label>
         <input type="date" id="join-date" style="width: 100%; padding: 2px 4px; font-size:0.85rem; border: 1px solid #cbd5e1; border-radius: 4px; box-sizing: border-box;" onchange="onJoinDateChange()">
       </div>
 
@@ -85,9 +90,12 @@
         <div id="period-options-container"></div>
       </div>
 
-      <div class="box" style="background-color: #f0fdf4; border-color: #bbf7d0;">
+      <div class="box" style="background-color: #f0fdf4; border-color: #bbf7d0; display: flex; flex-direction: column; gap: 6px;">
         <label style="font-size: 0.8rem; color: #166534; font-weight: bold; margin:0; display:flex; align-items: center; cursor:pointer;">
           <input type="checkbox" id="ignore-parttime" onchange="searchAvailableShifts()"> 定期非常勤を無視して空き枠にする
+        </label>
+        <label style="font-size: 0.8rem; color: #166534; font-weight: bold; margin:0; display:flex; align-items: center; cursor:pointer;">
+          <input type="checkbox" id="ignore-parttime-cost" onchange="calculateCosts()"> 定期非常勤分の余剰コストを無視する
         </label>
       </div>
     </div>
@@ -109,7 +117,7 @@
       <span class="sec-title">▼ 空き拠点候補（クリックして時間設定）</span>
       <div id="candidate-list" style="flex: 1; overflow-y: auto; margin-bottom: 6px; min-height: 80px;"></div>
 
-      <div class="alert-box" id="parttime-alert" style="padding: 4px 8px; margin-bottom: 6px; font-size: 0.8rem;"></div>
+      <div class="alert-box" id="parttime-alert" style="padding: 4px 8px; margin-bottom: 6px; font-size: 0.8rem; display: none;"></div>
 
       <div class="box" id="gauge-box" style="border-left: 5px solid #FF7E5F; margin-bottom: 6px; padding: 6px 10px;">
         <div class="flex-row" style="margin-bottom:0;">
@@ -210,7 +218,10 @@
     </div>
   </div>
 
+  <!-- ★ ファイルを分割して読み込み -->
   <?!= include('js_main'); ?>
+  <?!= include('js_sim'); ?>
+  <?!= include('js_pdf'); ?>
   <?!= include('js_modal'); ?>
   <?!= include('js_api'); ?>
 </body>

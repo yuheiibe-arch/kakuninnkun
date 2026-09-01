@@ -1,0 +1,116 @@
+<script>
+  function triggerChatworkSend() {
+    const roomId = document.getElementById('cw-room-select').value;
+    const docName = document.getElementById('doc-name').value || "無名";
+    const scheduleText = generateScheduleText(); 
+    const empType = document.querySelector('input[name="emp"]:checked').value;
+    const isManager = document.getElementById('is-manager').checked; 
+    
+    const mSurpNode = document.getElementById('m-surplus-cost');
+    const hasSurplus = mSurpNode && mSurpNode.innerText !== "¥ 0" && mSurpNode.innerText !== "";
+
+    let msg = `[info][title]✨ ${docName}先生 ${isManager ? '(管理医師) ' : ''}シフトプラン[/title]`;
+    msg += `${docName}先生のシフトプランが確定しました。\n\n${scheduleText}\n\n`;
+    
+    if (window.ignoredParttimersText) {
+      msg += `${window.ignoredParttimersText}\n\n`;
+    }
+
+    if (empType === "常勤") {
+      msg += `【月間コスト比較】\n採用維持コスト : ${document.getElementById('m-maintain-cost').innerText}\n`;
+      if (isManager) msg += `管理医師手当   : ${document.getElementById('m-manager-cost').innerText}\n`;
+      if (hasSurplus) msg += `余剰コスト(被り): ${document.getElementById('m-surplus-cost').innerText}\n`;
+      msg += `スポット代替時 : ${document.getElementById('m-spot-cost').innerText}\n`;
+      msg += `${document.getElementById('m-diff-label').innerText} : ${document.getElementById('m-diff-cost').innerText}\n\n`;
+      msg += `年間維持コスト : ${document.getElementById('y-maintain-cost').innerText}\n`;
+      if (isManager) msg += `年間管理手当   : ${document.getElementById('y-manager-cost').innerText}\n`;
+      if (hasSurplus) msg += `年間余剰(被り) : ${document.getElementById('y-surplus-cost').innerText}\n`;
+      msg += `年間スポット代替: ${document.getElementById('y-spot-cost').innerText}\n`;
+      msg += `${document.getElementById('y-diff-label').innerText}: ${document.getElementById('y-diff-cost').innerText}\n`;
+    } else {
+      msg += `【非常勤コスト計算】\n週間コスト : ${document.getElementById('w-part-cost').innerText}\n`;
+      if (hasSurplus) msg += `週間余剰(被り): ${document.getElementById('w-surplus-cost').innerText}\n`;
+      msg += `月間コスト : ${document.getElementById('m-part-cost').innerText}\n`;
+      if (hasSurplus) msg += `月間余剰(被り): ${document.getElementById('m-surplus-cost').innerText}\n`;
+    }
+
+    if (window.currentCoverageData && window.currentCoverageData.basesData.length > 0) {
+      const cov = window.currentCoverageData;
+      msg += `\n【採用構成比シミュレーション (1診)】\n`;
+      cov.basesData.forEach(b => {
+         msg += `◆ ${b.name} (計${b.req}h)\n`;
+         msg += `[採用前] 常勤:${b.before.ftRatio}% / 定期:${b.before.ptRatio}% / 超募集:${b.before.spotRatio}%\n`;
+         msg += `[採用後] 常勤:${b.after.ftRatio}% / 定期:${b.after.ptRatio}% / 超募集:${b.after.spotRatio}%\n`;
+         msg += `⇒ スポット削減: -${b.spotDrop}h (${b.spotDropRatio}%)\n\n`;
+      });
+      msg += `🔥 対象拠点 総スポット削減: -${cov.totalSpotDrop}h\n`;
+    }
+    
+    msg += `[/info]`;
+
+    google.script.run.withSuccessHandler(res => alert(res.message)).sendToChatwork(roomId, msg);
+  }
+
+  function triggerPdfOutput() {
+    const btn = document.querySelector('.btn-blue[onclick="triggerPdfOutput()"]');
+    const originalText = btn.innerText;
+    btn.innerText = "⏳ 生成中...";
+    btn.disabled = true;
+    btn.style.backgroundColor = "";
+    btn.onclick = triggerPdfOutput;
+
+    const docName = document.getElementById('doc-name').value || "氏名未入力";
+    const empType = document.querySelector('input[name="emp"]:checked').value;
+    const hol = document.querySelector('input[name="hol"]:checked').value;
+    const ny = document.querySelector('input[name="ny"]:checked').value;
+    const isManager = document.getElementById('is-manager').checked; 
+    
+    const payload = { 
+      docName: docName, 
+      empType: empType,
+      period: getPeriodString(),
+      hol: hol,
+      ny: ny,
+      shifts: selectedShifts,
+      coverage: window.currentCoverageData,
+      ignoredText: window.ignoredParttimersText, 
+      costs: {
+        mMaintain: document.getElementById('m-maintain-cost') ? document.getElementById('m-maintain-cost').innerText : "",
+        mManager: isManager ? document.getElementById('m-manager-cost').innerText : null,
+        mSurplus: document.getElementById('m-surplus-cost') ? document.getElementById('m-surplus-cost').innerText : null,
+        mSpot: document.getElementById('m-spot-cost') ? document.getElementById('m-spot-cost').innerText : "",
+        mDiffLabel: document.getElementById('m-diff-label') ? document.getElementById('m-diff-label').innerText : "月間 差分メリット",
+        mDiff: document.getElementById('m-diff-cost') ? document.getElementById('m-diff-cost').innerText : "",
+        yMaintain: document.getElementById('y-maintain-cost') ? document.getElementById('y-maintain-cost').innerText : "",
+        yManager: isManager ? document.getElementById('y-manager-cost').innerText : null,
+        ySurplus: document.getElementById('y-surplus-cost') ? document.getElementById('y-surplus-cost').innerText : null,
+        ySpot: document.getElementById('y-spot-cost') ? document.getElementById('y-spot-cost').innerText : "",
+        yDiffLabel: document.getElementById('y-diff-label') ? document.getElementById('y-diff-label').innerText : "年間 差分メリット",
+        yDiff: document.getElementById('y-diff-cost') ? document.getElementById('y-diff-cost').innerText : "",
+        wPart: document.getElementById('w-part-cost') ? document.getElementById('w-part-cost').innerText : "",
+        wSurplus: document.getElementById('w-surplus-cost') ? document.getElementById('w-surplus-cost').innerText : null,
+        mPart: document.getElementById('m-part-cost') ? document.getElementById('m-part-cost').innerText : ""
+      }
+    };
+    
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if(res.success) {
+          btn.innerText = "✅ PDFを開く";
+          btn.style.backgroundColor = "#10b981";
+          btn.disabled = false;
+          btn.onclick = function() {
+            window.open(res.downloadUrl, '_blank');
+            btn.innerText = originalText;
+            btn.style.backgroundColor = "";
+            btn.onclick = triggerPdfOutput;
+          };
+        } else {
+          btn.innerText = originalText;
+          btn.disabled = false;
+          alert(res.message);
+        }
+      })
+      .generatePdfReport(payload);
+  }
+</script>

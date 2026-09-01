@@ -19,35 +19,16 @@ function onOpen() {
     .addToUi();
 }
 
-
-/**
- * ==========================================
- * 🌟 シフト構想ボード用の新規追加関数
- * ==========================================
- */
-
 function showBoardDialog() {
-  // 前回作成いただいた Dialog_Board.html を呼び出します
   const html = HtmlService.createTemplateFromFile('Dialog_Board');
   const ui = html.evaluate().setWidth(400).setHeight(450);
   SpreadsheetApp.getUi().showModalDialog(ui, 'シフト構想ボード 作成ツール');
 }
 
 function processBoardGeneration(params) {
-  // params: { snapshotDate: "2026-10-01", targetYear: "2026", targetArea: "東京" }
   console.log(`構想ボード生成開始: ${params.targetArea}エリア (基準日: ${params.snapshotDate})`);
-  
-  // ※ここに次回、爆速マスタ読み取り＆出力ロジックを組み込みます
-  
   return `${params.targetArea} エリアのボード生成が完了しました！`;
 }
-
-
-/**
- * ==========================================
- * 🌟 採用ツール用の既存関数群（元のまま一切変更なし）
- * ==========================================
- */
 
 function openAppUi() {
   const template = HtmlService.createTemplateFromFile('index');
@@ -194,11 +175,12 @@ function analyzeCurrentSchedules(extSs, result, variationMap, sortedAliases) {
     const data = sheet.getDataRange().getDisplayValues();
     if (data.length < 2) return;
 
-    let nameIdx = -1, noteIdx = -1, retireIdx = -1, startRow = 1;
+    let nameIdx = -1, noteIdx = -1, retireIdx = -1, subjIdx = -1, startRow = 1;
     for (let r = 0; r < Math.min(5, data.length); r++) {
       nameIdx = data[r].findIndex(h => typeof h === 'string' && (h.includes("医師名") || h.includes("氏名")));
       noteIdx = data[r].findIndex(h => typeof h === 'string' && (h.includes("勤務備考（休憩あり）") || h.includes("勤務備考")));
       retireIdx = data[r].findIndex(h => typeof h === 'string' && h.includes("退職日"));
+      subjIdx = data[r].findIndex(h => typeof h === 'string' && (h.includes("専門") || h.includes("科目")));
 
       if (nameIdx !== -1 && noteIdx !== -1) {
         startRow = r + 1;
@@ -212,6 +194,7 @@ function analyzeCurrentSchedules(extSs, result, variationMap, sortedAliases) {
       const docName = cleanString(data[i][nameIdx]);
       let note = String(data[i][noteIdx]).normalize("NFKC"); 
       const originalRawNote = note;
+      const docSpecialty = subjIdx !== -1 ? cleanString(data[i][subjIdx]) : "";
       
       if (!docName || !note || note.includes("URL") || note.includes("別表参照")) continue;
 
@@ -241,9 +224,10 @@ function analyzeCurrentSchedules(extSs, result, variationMap, sortedAliases) {
         let matchEndIdx = timeRegex.lastIndex;
         
         let targetBaseName = mentionedBases[0].base;
+        let latestPos = -1;
+        
         if (mentionedBases.length > 1) {
           let bestBase = mentionedBases[0].base;
-          let latestPos = -1;
           for (let b of mentionedBases) {
             let pos = note.lastIndexOf(b.base, matchEndIdx);
             if (pos > latestPos) {
@@ -252,9 +236,17 @@ function analyzeCurrentSchedules(extSs, result, variationMap, sortedAliases) {
             }
           }
           targetBaseName = bestBase;
+        } else {
+          latestPos = note.lastIndexOf(targetBaseName, matchEndIdx);
         }
 
         if (targetBaseName === "MQC") continue;
+
+        if (targetBaseName === "亀有" || targetBaseName === "北葛西") {
+          if (docSpecialty.includes("内科")) {
+            targetBaseName = targetBaseName + "内科"; 
+          }
+        }
 
         let shiftStartYear = sheetYear; 
         let shiftStart = null;
@@ -370,7 +362,6 @@ function generatePdfReport(payload) {
       body.appendParagraph(`（シフトが選択されていません）\n`);
     }
 
-    // ★ 修正：雇用形態に合わせて見出しの計算期間を明記
     let costHeading = `\n\n■ コストシミュレーション`;
     if (payload.empType === "常勤") {
       costHeading += `（月間・年間想定）`;
@@ -436,7 +427,6 @@ function generatePdfReport(payload) {
       cTable.setColumnWidth(1, 130);
     }
     
-    // ★ 修正：計算の根拠（週4.33、年12ヶ月）を注釈として明記
     body.appendParagraph(`\n※ 本シミュレーションは時給表に基づく概算です。（月間＝週×4.33週、年間＝月間×12ヶ月として算出）`).setFontSize(10).setForegroundColor('#64748b');
 
     if (payload.coverage && payload.coverage.basesData && payload.coverage.basesData.length > 0) {
@@ -456,6 +446,10 @@ function generatePdfReport(payload) {
       });
       
       body.appendParagraph(`🔥 総スポット削減: -${payload.coverage.totalSpotDrop}h`).setForegroundColor('#CC0000').setBold(true);
+    }
+
+    if (payload.ignoredText) {
+      body.appendParagraph(`\n\n${payload.ignoredText}`).setFontSize(10).setForegroundColor('#b91c1c').setBold(true);
     }
 
     tempDoc.saveAndClose();

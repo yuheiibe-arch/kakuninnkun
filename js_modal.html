@@ -1,4 +1,6 @@
 <script>
+  window.mySelfShiftsGlobal = []; 
+
   function openTimeModal(baseName, day) {
     currentTargetBase = { base: baseName, day: day };
     document.getElementById('modal-unlock-overlap').checked = false;
@@ -17,7 +19,6 @@
         if (new Date(c.openDate) > joinDateObj) return false; 
         return true;
       });
-      
       customBases.sort((a, b) => a.group.localeCompare(b.group) || a.base.localeCompare(b.base));
       
       let optionsHtml = '<option value="">拠点を選択してください</option>';
@@ -58,36 +59,32 @@
     const ignoreParttime = document.getElementById('ignore-parttime').checked;
     const isUnlock = document.getElementById('modal-unlock-overlap').checked; 
     const targetYear = document.getElementById('target-year').value;
+    const effectiveYear = window.getEffectiveYear(targetYear);
     const joinDateStr = document.getElementById('join-date').value;
     const joinDateObj = joinDateStr ? new Date(joinDateStr) : null;
 
     currentBusyBlocks = [];
     let msg = "";
-    const alertBox = document.getElementById('parttime-alert');
-    alertBox.style.display = "none";
     
     if (baseName) {
       currentBusyBlocks = busyShiftsData.filter(s => {
-        if (String(s.year) !== String(targetYear)) return false;
+        if (String(s.year) !== effectiveYear) return false;
         if (s.base !== baseName || s.day !== day) return false;
         if (ignoreParttime && s.note.includes("定期非常勤")) return false;
+        
         if (joinDateObj) {
           if (s.retireDate && new Date(s.retireDate) < joinDateObj) return false; 
-          if (s.shiftEnd && new Date(s.shiftEnd) < joinDateObj) return false;
+          if (s.shiftEnd) {
+            let endD = new Date(s.shiftEnd);
+            endD.setDate(endD.getDate() + 15); 
+            if (endD < joinDateObj) return false;
+          }
         }
         return true;
       });
 
-      if (ignoreParttime) {
-        const ignoredDocs = busyShiftsData.filter(s => String(s.year) === String(targetYear) && s.base === baseName && s.day === day && s.note.includes("定期非常勤"));
-        if (ignoredDocs.length > 0) {
-          alertBox.style.display = "block";
-          alertBox.innerText = "※以下の定期非常勤の枠を無視して表示中: " + ignoredDocs.map(d => d.note).join(" / ");
-        }
-      }
-
       if(currentBusyBlocks.length > 0) {
-        msg += "※以下の時間は既に他の医師が入っています:\n";
+        msg += "ℹ️ 参考: この日の既存シフト (他医師):\n";
         currentBusyBlocks.forEach(b => {
           let extraStr = "";
           if (b.retireDate) extraStr += `(退職:${b.retireDate}) `;
@@ -98,10 +95,11 @@
     }
 
     const mySelfShifts = selectedShifts.filter(s => s.day === day);
+    window.mySelfShiftsGlobal = mySelfShifts; 
     currentTargetBase.blockedTimes = currentBusyBlocks.concat(mySelfShifts);
 
     if(mySelfShifts.length > 0) {
-      msg += "※自分が選択済みのシフト（同日）:\n";
+      msg += "\n⚠️ 自分が選択済みのシフト（同日）:\n";
       mySelfShifts.forEach(s => {
         msg += `${s.startH}:00〜${s.endH}:00 【${s.base}】\n`;
       });
@@ -124,7 +122,6 @@
          btn.disabled = true;
          return;
       }
-      
       btn.disabled = (!baseName) || (isOverlap && !isUnlock); 
     });
 
@@ -133,11 +130,8 @@
     for(let i=0; i<startOpts.length; i++) {
       let val = parseInt(startOpts[i].value);
       if (val > closeTime || val === 13 || val === 14) {
-        startOpts[i].disabled = true;
-        endOpts[i].disabled = true;
-        continue;
+        startOpts[i].disabled = true; endOpts[i].disabled = true; continue;
       }
-
       let isStartDisabled = currentTargetBase.blockedTimes.some(b => val >= b.startH && val < b.endH);
       let isEndDisabled = currentTargetBase.blockedTimes.some(b => val > b.startH && val <= b.endH);
       startOpts[i].disabled = (!baseName) || (isStartDisabled && !isUnlock);
@@ -177,7 +171,6 @@
         if (s === 13 || s === 14) continue;
         for (let e = s + 1; e <= closeTime; e++) {
           if (e === 13 || e === 14) continue;
-          
           if (window.allowMultipleBasesChecked && e === 18) continue;
 
           let isOverlap = currentTargetBase.blockedTimes.some(b => Math.max(s, b.startH) < Math.min(e, b.endH));
@@ -185,9 +178,7 @@
             let realH = 0;
             for (let h = s; h < e; h++) { if (h !== 13 && h !== 14) realH++; }
             if (realH > maxCustomHours) {
-              maxCustomHours = realH;
-              bestStart = s;
-              bestEnd = e;
+              maxCustomHours = realH; bestStart = s; bestEnd = e;
             }
           }
         }
@@ -223,19 +214,23 @@
       commitBtn.disabled = true; currentTargetBase.hours = 0; return;
     }
 
-    if (window.allowMultipleBasesChecked && endH === 18) {
-      document.getElementById('custom-hours-text').innerText = "(時間不正)";
-      errorMsg.innerText = "同日複数拠点モードでは、18:00終了の勤務は選択できません。";
+    const isUnlock = document.getElementById('modal-unlock-overlap').checked;
+    
+    // ★ 修正：他者のシフトと自分のシフトの被りを分けて判定・表示
+    let isOtherOverlap = currentBusyBlocks.some(b => Math.max(startH, b.startH) < Math.min(endH, b.endH));
+    let isSelfOverlap = window.mySelfShiftsGlobal.some(b => Math.max(startH, b.startH) < Math.min(endH, b.endH));
+    
+    if (isSelfOverlap) {
+      document.getElementById('custom-hours-text').innerText = "(自己重複)";
+      errorMsg.innerText = "⚠️ 自分が選択済みのシフトと時間が重複しています。";
+      errorMsg.style.color = "#dc2626";
       commitBtn.disabled = true; currentTargetBase.hours = 0; return;
     }
 
-    const isUnlock = document.getElementById('modal-unlock-overlap').checked;
-    let isOverlap = currentTargetBase.blockedTimes.some(b => Math.max(startH, b.startH) < Math.min(endH, b.endH));
-    
-    if (isOverlap) {
+    if (isOtherOverlap) {
       if (!isUnlock) {
         document.getElementById('custom-hours-text').innerText = "(重複エラー)";
-        errorMsg.innerText = "選択範囲内に既に予約が含まれています。";
+        errorMsg.innerText = "既存シフトと被っています（ロック解除で追加可能）";
         errorMsg.style.color = "#dc2626";
         commitBtn.disabled = true; currentTargetBase.hours = 0; return;
       } else {
@@ -246,7 +241,6 @@
       }
     } else {
       errorMsg.innerText = "";
-      errorMsg.style.color = "#dc2626";
       commitBtn.disabled = false;
     }
 
@@ -280,11 +274,6 @@
           alert(`同日複数拠点の許可がOFFになっています。\n${currentTargetBase.day}曜日は既に【${sameDayShift.base}】が選択されています。`);
           return;
        }
-    } else {
-       const selfOverlap = selectedShifts.some(s => s.day === currentTargetBase.day && Math.max(s.startH, currentTargetBase.startH) < Math.min(s.endH, currentTargetBase.endH));
-       if (selfOverlap) {
-          alert("選択した時間帯は、自分が設定した別のシフトと重複しています。"); return;
-       }
     }
 
     selectedShifts.push({ 
@@ -298,7 +287,7 @@
     
     const dayMap = { "月": 1, "火": 2, "水": 3, "木": 4, "金": 5, "土": 6, "日": 7 };
     selectedShifts.sort((a, b) => dayMap[a.day] - dayMap[b.day]);
-    closeModal(); updateHoursAndGauge(); updateFormattedText();
-    searchAvailableShifts(); 
+    closeModal(); window.updateHoursAndGauge(); window.updateFormattedText();
+    window.searchAvailableShifts(); 
   }
 </script>

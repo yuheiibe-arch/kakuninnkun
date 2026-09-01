@@ -1,0 +1,307 @@
+<script>
+  window.calculateCosts = function() {
+    let totalHours = 0; 
+    let overlapHours = 0;
+    let totalSpotWeeklyCost = 0; 
+
+    const targetYear = document.getElementById('target-year').value;
+    const effectiveYear = window.getEffectiveYear(targetYear);
+    const joinDateStr = document.getElementById('join-date').value;
+    const joinDateObj = joinDateStr ? new Date(joinDateStr) : null;
+    
+    const ignoreParttime = document.getElementById('ignore-parttime') ? document.getElementById('ignore-parttime').checked : false;
+    const ignoreParttimeCost = document.getElementById('ignore-parttime-cost') ? document.getElementById('ignore-parttime-cost').checked : false;
+    
+    const empType = document.querySelector('input[name="emp"]:checked').value;
+    let hourlyRate = parseFloat(document.getElementById('hourly-rate').value) || 0;
+
+    selectedShifts.forEach(s => {
+      totalHours += s.hours;
+
+      let busy = busyShiftsData.filter(b => {
+        if (String(b.year) !== effectiveYear) return false;
+        if (b.base !== s.base || b.day !== s.day) return false;
+        if ((ignoreParttime || ignoreParttimeCost) && b.note.includes("定期非常勤")) return false;
+        
+        if (joinDateObj) {
+          if (b.retireDate && new Date(b.retireDate) < joinDateObj) return false; 
+          if (b.shiftEnd) {
+            let endD = new Date(b.shiftEnd);
+            endD.setDate(endD.getDate() + 15); 
+            if (endD < joinDateObj) return false;
+          }
+        }
+        return true;
+      });
+
+      let oHours = 0;
+      let shiftSpotCost = 0;
+      let cInfo = baseClinicsMaster.find(c => c.base === s.base);
+      let cId = cInfo ? cInfo.id : null;
+      let cSubj = cInfo ? cInfo.subj : "小児科";
+      
+      let dayType = "weekday";
+      if (s.day === "土") dayType = "saturday";
+      else if (s.day === "日") dayType = "sunday";
+
+      for (let h = s.startH; h < s.endH; h++) {
+        if (h === 13 || h === 14) continue;
+        let isOverlap = busy.some(b => h >= b.startH && h < b.endH);
+        if (isOverlap) { oHours++; } else {
+          let timeType = "am";
+          if (h >= 15 && h < 18) timeType = "pm";
+          else if (h >= 18) timeType = "nt";
+          
+          let spotHourly = hourlyRate; 
+          if (cId && wagesMaster[cId] && wagesMaster[cId][cSubj] && wagesMaster[cId][cSubj][dayType]) {
+             let w = wagesMaster[cId][cSubj][dayType][timeType];
+             if (w) spotHourly = parseFloat(w);
+          }
+          shiftSpotCost += spotHourly;
+        }
+      }
+      overlapHours += oHours;
+      totalSpotWeeklyCost += shiftSpotCost; 
+    });
+
+    if (empType === "常勤") {
+      const isManager = document.getElementById('is-manager').checked;
+      const mManager = isManager ? totalHours * 10000 : 0;
+      const mMaintain = totalHours * hourlyRate * 4.33; 
+      const mSurplus = overlapHours * hourlyRate * 4.33; 
+      const mSpot = totalSpotWeeklyCost * 4.33; 
+      const mDiff = mMaintain - mSpot; 
+      
+      document.getElementById('m-maintain-cost').innerText = "¥ " + Math.round(mMaintain).toLocaleString();
+      if (document.getElementById('m-manager-cost')) {
+        document.getElementById('m-manager-cost').innerText = "¥ " + Math.round(mManager).toLocaleString();
+        document.getElementById('manager-cost-row').style.display = isManager ? "flex" : "none";
+        document.getElementById('y-manager-cost').innerText = "¥ " + Math.round(mManager * 12).toLocaleString();
+        document.getElementById('manager-cost-row-y').style.display = isManager ? "flex" : "none";
+        document.getElementById('m-surplus-cost').innerText = "¥ " + Math.round(mSurplus).toLocaleString();
+        document.getElementById('surplus-cost-row').style.display = overlapHours > 0 ? "flex" : "none";
+        document.getElementById('y-surplus-cost').innerText = "¥ " + Math.round(mSurplus * 12).toLocaleString();
+        document.getElementById('surplus-cost-row-y').style.display = overlapHours > 0 ? "flex" : "none";
+      }
+
+      document.getElementById('m-spot-cost').innerText = "¥ " + Math.round(mSpot).toLocaleString();
+      const ySpotCostElem = document.getElementById('y-spot-cost');
+      if (ySpotCostElem) ySpotCostElem.innerText = "¥ " + Math.round(mSpot * 12).toLocaleString();
+      
+      const mDiffLabel = document.getElementById('m-diff-label');
+      const yDiffLabel = document.getElementById('y-diff-label');
+      
+      if (mDiff > 0) {
+        if(mDiffLabel) mDiffLabel.innerText = "月間 差分コスト(持出)";
+        if(yDiffLabel) yDiffLabel.innerText = "年間 差分コスト(持出)";
+        document.getElementById('diff-cost-row').style.color = "#dc2626"; 
+        document.getElementById('y-diff-cost-row').style.color = "#dc2626";
+        document.getElementById('m-diff-cost').innerText = "¥ -" + Math.round(mDiff).toLocaleString();
+        document.getElementById('y-diff-cost').innerText = "¥ -" + Math.round(mDiff * 12).toLocaleString();
+      } else {
+        if(mDiffLabel) mDiffLabel.innerText = "月間 差分メリット";
+        if(yDiffLabel) yDiffLabel.innerText = "年間 差分メリット";
+        document.getElementById('diff-cost-row').style.color = "#2563eb"; 
+        document.getElementById('y-diff-cost-row').style.color = "#2563eb";
+        document.getElementById('m-diff-cost').innerText = "¥ " + Math.round(Math.abs(mDiff)).toLocaleString();
+        document.getElementById('y-diff-cost').innerText = "¥ " + Math.round(Math.abs(mDiff) * 12).toLocaleString();
+      }
+      document.getElementById('y-maintain-cost').innerText = "¥ " + Math.round(mMaintain * 12).toLocaleString();
+    } else {
+      const wCost = totalHours * hourlyRate; 
+      const mCost = wCost * 4.33;
+      const wSurplus = overlapHours * hourlyRate;
+      const mSurplus = wSurplus * 4.33;
+
+      if(document.getElementById('w-part-cost')) {
+        document.getElementById('w-part-cost').innerText = "¥ " + Math.round(wCost).toLocaleString();
+        document.getElementById('w-surplus-cost').innerText = "¥ " + Math.round(wSurplus).toLocaleString();
+        document.getElementById('surplus-cost-row-w').style.display = overlapHours > 0 ? "flex" : "none";
+        document.getElementById('m-part-cost').innerText = "¥ " + Math.round(mCost).toLocaleString();
+        document.getElementById('m-surplus-cost').innerText = "¥ " + Math.round(mSurplus).toLocaleString();
+        document.getElementById('surplus-cost-row').style.display = overlapHours > 0 ? "flex" : "none";
+      }
+    }
+    window.updateIgnoredAlert(); 
+    window.updateCoverageSim(targetYear, joinDateObj, empType);
+  };
+
+  window.getCoverageData = function(bases, targetYear, joinDateObj, empType) {
+    let result = { basesData: [], totalReq: 0, totalSpotDrop: 0 };
+    if (bases.length === 0) return result;
+    let uniqueBases = [...new Set(bases)];
+    const effectiveYear = window.getEffectiveYear(targetYear);
+
+    uniqueBases.forEach(baseName => {
+      let req = baseName.includes('北葛西') ? 63 : 70;
+      let closeTime = baseName.includes('北葛西') ? 20 : 21;
+      result.totalReq += req;
+
+      let baseObj = { name: baseName, req: req, before: {ft: 0, pt: 0, spot: 0}, after: {ft: 0, pt: 0, spot: 0} };
+      let baseShifts = busyShiftsData.filter(s => {
+        if (String(s.year) !== effectiveYear) return false;
+        if (s.base !== baseName) return false;
+        if (joinDateObj) {
+          if (s.retireDate && new Date(s.retireDate) < joinDateObj) return false;
+          if (s.shiftEnd) {
+            let endD = new Date(s.shiftEnd);
+            endD.setDate(endD.getDate() + 15); 
+            if (endD < joinDateObj) return false;
+          }
+        }
+        return true;
+      });
+
+      ['月','火','水','木','金','土','日'].forEach(day => {
+        for (let h = 9; h < closeTime; h++) {
+          if (h === 13 || h === 14) continue;
+          let ft_before = 0, pt_before = 0, spot_before = 0;
+          let ft_after = 0, pt_after = 0, spot_after = 0;
+          let isFT = baseShifts.some(s => s.day === day && h >= s.startH && h < s.endH && s.note.startsWith("常勤"));
+          let ptShifts = baseShifts.filter(s => s.day === day && h >= s.startH && h < s.endH && s.note.startsWith("定期非常勤"));
+          
+          let ptWeight = 0;
+          ptShifts.forEach(s => { if (s.rawNote.includes("毎週")) ptWeight += 1; else ptWeight += 0.5; });
+          ptWeight = Math.min(1, ptWeight);
+
+          if (isFT) { ft_before = 1; } else { pt_before = ptWeight; spot_before = 1 - ptWeight; }
+
+          let isProposed = selectedShifts.some(s => s.base === baseName && s.day === day && h >= s.startH && h < s.endH);
+          if (isProposed) { if (empType === "常勤") { ft_after = 1; } else { pt_after = 1; } } 
+          else { ft_after = ft_before; pt_after = pt_before; spot_after = spot_before; }
+
+          baseObj.before.ft += ft_before; baseObj.before.pt += pt_before; baseObj.before.spot += spot_before;
+          baseObj.after.ft += ft_after; baseObj.after.pt += pt_after; baseObj.after.spot += spot_after;
+        }
+      });
+
+      const calcRatio = (v) => Math.round((v / req) * 100);
+      baseObj.before.ftRatio = calcRatio(baseObj.before.ft); baseObj.before.ptRatio = calcRatio(baseObj.before.pt); baseObj.before.spotRatio = calcRatio(baseObj.before.spot);
+      baseObj.after.ftRatio = calcRatio(baseObj.after.ft); baseObj.after.ptRatio = calcRatio(baseObj.after.pt); baseObj.after.spotRatio = calcRatio(baseObj.after.spot);
+
+      baseObj.spotDrop = baseObj.before.spot - baseObj.after.spot;
+      baseObj.spotDropRatio = baseObj.before.spot > 0 ? Math.round((baseObj.spotDrop / baseObj.before.spot) * 100) : 0;
+
+      result.totalSpotDrop += baseObj.spotDrop; result.basesData.push(baseObj);
+    });
+    return result;
+  };
+
+  window.updateCoverageSim = function(targetYear, joinDateObj, empType) {
+    const simBox = document.getElementById('sim-box-container');
+    if (selectedShifts.length === 0) { simBox.style.display = 'none'; window.currentCoverageData = null; return; }
+
+    const bases = selectedShifts.map(s => s.base);
+    const cov = window.getCoverageData(bases, targetYear, joinDateObj, empType);
+    window.currentCoverageData = cov; 
+
+    simBox.style.display = 'block';
+    let html = `<span class="sec-title" style="border-bottom: 1px solid #cbd5e1; padding-bottom: 2px; margin-bottom: 4px;">採用構成比シミュレーション (1診)</span>`;
+
+    cov.basesData.forEach(b => {
+      html += `
+        <div style="font-weight:bold; color:#1e40af; margin-top:6px; margin-bottom:2px;">【${b.name}】 計${b.req}h</div>
+        <table style="width:100%; text-align:center; border-collapse: collapse; font-size:0.75rem; margin-bottom:4px;">
+          <tr style="background:#f1f5f9; border-bottom:1px solid #cbd5e1;">
+            <th style="padding:2px; width:20%;"></th><th style="padding:2px;">常勤</th><th style="padding:2px;">定期</th><th style="padding:2px;">スポット</th>
+          </tr>
+          <tr><td style="padding:2px; font-weight:bold;">採用前</td><td>${b.before.ft}h (${b.before.ftRatio}%)</td><td>${b.before.pt}h (${b.before.ptRatio}%)</td><td style="color:#dc2626; font-weight:bold;">${b.before.spot}h (${b.before.spotRatio}%)</td></tr>
+          <tr style="border-bottom:1px solid #cbd5e1;"><td style="padding:2px; font-weight:bold;">採用後</td><td>${b.after.ft}h (${b.after.ftRatio}%)</td><td>${b.after.pt}h (${b.after.ptRatio}%)</td><td style="color:#059669; font-weight:bold;">${b.after.spot}h (${b.after.spotRatio}%)</td></tr>
+        </table>
+        <div style="font-weight:bold; color:#059669; font-size:0.75rem; margin-bottom: 6px;">✅ 拠点スポット削減: -${b.spotDrop}h (削減率: ${b.spotDropRatio}%)</div>
+      `;
+    });
+    html += `<div style="font-weight:bold; color:#be123c; font-size:0.8rem; border-top: 1px dashed #cbd5e1; padding-top: 4px; margin-top: 4px;">🔥 対象拠点 総スポット削減: -${cov.totalSpotDrop}h</div>`;
+    simBox.innerHTML = html;
+  };
+
+  window.updateIgnoredAlert = function() {
+    let ignoredDocs = [];
+    if (document.getElementById('ignore-parttime') && document.getElementById('ignore-parttime').checked && selectedShifts.length > 0) {
+      const targetYear = document.getElementById('target-year').value;
+      const effectiveYear = window.getEffectiveYear(targetYear);
+      const joinDateStr = document.getElementById('join-date').value;
+      const joinDateObj = joinDateStr ? new Date(joinDateStr) : null;
+
+      selectedShifts.forEach(s => {
+        let busy = busyShiftsData.filter(b => {
+          if (String(b.year) !== effectiveYear) return false;
+          if (b.base !== s.base || b.day !== s.day) return false;
+          if (!b.note.includes("定期非常勤")) return false;
+          if (joinDateObj) {
+            if (b.retireDate && new Date(b.retireDate) < joinDateObj) return false;
+            if (b.shiftEnd) {
+              let endD = new Date(b.shiftEnd);
+              endD.setDate(endD.getDate() + 15); 
+              if (endD < joinDateObj) return false;
+            }
+          }
+          if (s.startH < b.endH && s.endH > b.startH) return true;
+          return false;
+        });
+        busy.forEach(b => { ignoredDocs.push(`・【${b.base}】${b.day}曜 ${b.startH}:00〜${b.endH}:00 (${b.note.replace('定期非常勤:', '').trim()})`); });
+      });
+    }
+
+    const alertBox = document.getElementById('parttime-alert');
+    if (ignoredDocs.length > 0) {
+      ignoredDocs = [...new Set(ignoredDocs)];
+      window.ignoredParttimersText = "⚠️ 以下の定期非常勤をリセット(退職想定)して枠を確保しています：\n" + ignoredDocs.join("\n");
+      alertBox.style.display = 'block'; alertBox.style.backgroundColor = '#fef2f2'; alertBox.style.border = '1px solid #f87171'; alertBox.style.color = '#b91c1c';
+      alertBox.innerText = window.ignoredParttimersText;
+    } else {
+      alertBox.style.display = 'none'; alertBox.innerText = ""; window.ignoredParttimersText = "";
+    }
+  };
+
+  window.updateHoursAndGauge = function() {
+    let total = 0; selectedShifts.forEach(s => total += s.hours);
+    document.getElementById('total-hours').innerText = total + " 時間";
+    const fill = document.getElementById('gauge-fill-bar'); const box = document.getElementById('gauge-box');
+    let percent = Math.min(100, (total / 40) * 100); fill.style.width = percent + "%";
+    if (total === 0) { fill.style.width = "0%"; box.style.borderLeftColor = "#FF7E5F"; }
+    else if (total < 20) { fill.style.background = "linear-gradient(90deg, #3b82f6, #60a5fa)"; box.style.borderLeftColor = "#3b82f6"; }
+    else if (total > 40) { fill.style.background = "linear-gradient(90deg, #ef4444, #f87171)"; box.style.borderLeftColor = "#ef4444"; }
+    else { fill.style.background = "linear-gradient(90deg, #10b981, #34d399)"; box.style.borderLeftColor = "#10b981"; }
+    window.calculateCosts();
+  };
+
+  window.updateFormattedText = function() {
+    const hol = document.querySelector('input[name="hol"]:checked')?.value || "なし";
+    const ny = document.querySelector('input[name="ny"]:checked')?.value || "なし";
+    function getPeriodStr() {
+      const empType = document.querySelector('input[name="emp"]:checked').value;
+      const y = parseInt(document.getElementById('target-year').value) || new Date().getFullYear();
+      const nextY = y + 1;
+      const jd = document.getElementById('join-date').value;
+      const st = jd ? jd.replace(/-/g, '/') : `${y}/04/01`;
+      if (empType === "常勤") {
+        const pType = document.querySelector('input[name="period_type"]:checked')?.value || "standard";
+        if(pType === "standard") return `${st}〜${nextY}/03/31`; 
+        return `${document.getElementById('period-start')?.value || st}〜${document.getElementById('period-end')?.value || `${nextY}/03/31`}`;
+      } else {
+        const pType = document.querySelector('input[name="period_type"]:checked')?.value || "h2";
+        if(pType === "h1") return `${st}〜${y}/09/30`;
+        if(pType === "h2") return `${st}〜${nextY}/03/31`;
+        return `${document.getElementById('period-start')?.value || st}〜${document.getElementById('period-end')?.value || `${nextY}/03/31`}`;
+      }
+    }
+    let txt = getPeriodStr() + "\n";
+    if (selectedShifts.length === 0) { txt += "（シフト未選択）\n"; } 
+    else { selectedShifts.forEach(s => txt += `【${s.base}】毎週${s.day}曜日：${s.time}\n`); }
+    txt += `（祝日：勤務${hol}／年末年始：勤務${ny}）`;
+    const ta = document.getElementById('formatted-schedule');
+    if (ta) ta.value = txt;
+  };
+
+  window.removeShift = function(index) {
+    selectedShifts.splice(index, 1);
+    window.updateHoursAndGauge();
+    window.updateFormattedText();
+    searchAvailableShifts(); 
+  };
+
+  window.generateScheduleText = function() { return document.getElementById('formatted-schedule').value; };
+
+  window.resetApp = function() { selectedShifts = []; document.getElementById('doc-name').value = ""; document.getElementById('hourly-rate').value = "10000"; document.getElementById('is-manager').checked = false; window.allowMultipleBasesChecked = false; switchDayTab('全曜日'); window.updateHoursAndGauge(); window.updateFormattedText(); searchAvailableShifts(); };
+</script>
